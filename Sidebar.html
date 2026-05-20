@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: Arial, sans-serif;
+      font-size: 13px;
+      color: #333;
+      padding: 16px;
+      background: #fff;
+    }
+
+    h2 {
+      font-size: 15px;
+      font-weight: bold;
+      margin-bottom: 16px;
+      color: #1a1a1a;
+    }
+
+    .form-group {
+      margin-bottom: 12px;
+    }
+
+    label {
+      display: block;
+      font-weight: bold;
+      margin-bottom: 4px;
+      font-size: 12px;
+      color: #555;
+    }
+
+    input[type="text"],
+    select {
+      width: 100%;
+      padding: 7px 8px;
+      border: 1px solid #ccc;
+      border-radius: 3px;
+      font-size: 13px;
+      color: #333;
+    }
+
+    input[type="text"]:focus,
+    select:focus {
+      outline: none;
+      border-color: #4285f4;
+    }
+
+    .buttons {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .btn {
+      width: 100%;
+      padding: 8px;
+      border: none;
+      border-radius: 3px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .btn-primary {
+      background: #4285f4;
+      color: #fff;
+    }
+
+    .btn-primary:hover:not(:disabled) { background: #357ae8; }
+
+    .btn-secondary {
+      background: #f1f3f4;
+      color: #333;
+      border: 1px solid #dadce0;
+    }
+
+    .btn-secondary:hover:not(:disabled) { background: #e8eaed; }
+
+    .btn:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    hr.divider {
+      border: none;
+      border-top: 1px solid #e0e0e0;
+      margin: 4px 0;
+    }
+
+    .spinner {
+      margin-top: 14px;
+      text-align: center;
+      color: #666;
+      font-size: 12px;
+    }
+
+    .dots {
+      display: inline-block;
+      animation: blink 1.2s step-start infinite;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0; }
+    }
+
+    .status {
+      margin-top: 14px;
+      padding: 10px;
+      border-radius: 3px;
+      font-size: 12px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .status.success {
+      background: #e6f4ea;
+      color: #1e6e2c;
+      border: 1px solid #b7dfbd;
+    }
+
+    .status.error {
+      background: #fce8e6;
+      color: #c5221f;
+      border: 1px solid #f5c6c5;
+    }
+  </style>
+</head>
+<body>
+  <h2>SF Export Merger</h2>
+
+  <div class="form-group">
+    <label for="folderUrl">Project Folder URL</label>
+    <input type="text" id="folderUrl"
+           placeholder="https://drive.google.com/drive/folders/…" />
+  </div>
+
+  <div class="form-group">
+    <label for="triggerFreq">Automatic Import</label>
+    <select id="triggerFreq">
+      <option value="manual">Manual (no trigger)</option>
+      <option value="daily">Daily (approx. 3 am)</option>
+      <option value="weekly">Weekly (Mon, approx. 3 am)</option>
+    </select>
+  </div>
+
+  <div class="buttons">
+    <button class="btn btn-primary" id="btnSaveAndImport" onclick="handleSaveAndImport()">
+      Save &amp; Run Import Now
+    </button>
+    <button class="btn btn-secondary" id="btnSave" onclick="handleSave()">
+      Save
+    </button>
+    <hr class="divider">
+    <button class="btn btn-secondary" id="btnImport" onclick="handleImport()">
+      Run Import Now
+    </button>
+  </div>
+
+  <div id="spinner" class="spinner" style="display:none">
+    Please wait<span class="dots">…</span>
+  </div>
+
+  <div id="status" class="status" style="display:none"></div>
+
+  <script>
+    window.onload = function () {
+      google.script.run
+        .withSuccessHandler(function (result) {
+          if (result && result.ok && result.settings) {
+            var s = result.settings;
+            if (s.project_folder_url) {
+              document.getElementById('folderUrl').value = s.project_folder_url;
+            }
+            if (s.trigger_frequency) {
+              document.getElementById('triggerFreq').value = s.trigger_frequency;
+            }
+          }
+        })
+        .withFailureHandler(function () {})
+        .getSettingsForSidebar();
+    };
+
+    function getPayload() {
+      return {
+        folderUrl        : document.getElementById('folderUrl').value,
+        triggerFrequency : document.getElementById('triggerFreq').value
+      };
+    }
+
+    function setLoading(active) {
+      ['btnSave', 'btnSaveAndImport', 'btnImport'].forEach(function (id) {
+        document.getElementById(id).disabled = active;
+      });
+      document.getElementById('spinner').style.display = active ? 'block' : 'none';
+      if (active) document.getElementById('status').style.display = 'none';
+    }
+
+    function showStatus(result) {
+      setLoading(false);
+      var msg = result.message || '';
+      if (result.ok && result.importedFiles !== undefined) {
+        msg += '\n\nImported: '  + result.importedFiles  +
+               ' · Skipped: '   + result.skippedFiles   +
+               '\nCreated: '    + result.createdOutputs +
+               ' · Errors: '    + result.errors;
+      }
+      var el         = document.getElementById('status');
+      el.textContent = msg;
+      el.className   = 'status ' + (result.ok ? 'success' : 'error');
+      el.style.display = 'block';
+    }
+
+    function onError(e) {
+      showStatus({ ok: false, message: 'Error: ' + (e.message || e) });
+    }
+
+    function handleSave() {
+      setLoading(true);
+      google.script.run
+        .withSuccessHandler(showStatus)
+        .withFailureHandler(onError)
+        .saveSettingsFromSidebar(getPayload());
+    }
+
+    function handleSaveAndImport() {
+      setLoading(true);
+      google.script.run
+        .withSuccessHandler(showStatus)
+        .withFailureHandler(onError)
+        .saveSettingsAndRunImportFromSidebar(getPayload());
+    }
+
+    function handleImport() {
+      setLoading(true);
+      google.script.run
+        .withSuccessHandler(showStatus)
+        .withFailureHandler(onError)
+        .runImportFromSidebar();
+    }
+  </script>
+</body>
+</html>
